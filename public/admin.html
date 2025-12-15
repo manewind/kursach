@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Skillshare | Админка</title>
+    <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+    <div class="page">
+        <div class="topbar">
+            <div class="brand">Skillshare</div>
+            <nav class="nav">
+                <a href="/index.html">Каталог</a>
+                <a href="/profile.html">Профиль</a>
+                <a class="active" href="/admin.html" id="nav-admin">Админка</a>
+            </nav>
+        </div>
+
+        <header class="hero">
+            <span class="eyebrow">Администрирование</span>
+            <h1>Панель администратора</h1>
+            <p class="sub">Статистика, графики и управление участниками.</p>
+        </header>
+
+        <div id="status" class="status" style="display:none;"></div>
+
+        <main class="grid" style="display:none;">
+            <section class="card">
+                <h2>Статистика</h2>
+                <div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));">
+                    <div class="card" id="stat-users" style="padding:12px; gap:4px;">
+                        <strong>Участники</strong>
+                        <span class="muted" id="stat-users-val">—</span>
+                    </div>
+                    <div class="card" id="stat-skills" style="padding:12px; gap:4px;">
+                        <strong>Навыки</strong>
+                        <span class="muted" id="stat-skills-val">—</span>
+                    </div>
+                    <div class="card" id="stat-exchanges" style="padding:12px; gap:4px;">
+                        <strong>Отклики</strong>
+                        <span class="muted" id="stat-exchanges-val">—</span>
+                    </div>
+                </div>
+            </section>
+
+            <section class="card">
+                <div>
+                    <h2>Навыки по уровням</h2>
+                    <p class="muted">Распределение навыков.</p>
+                </div>
+                <div id="levels-chart" class="grid"></div>
+            </section>
+
+            <section class="card">
+                <div>
+                    <h2>Отклики по статусу</h2>
+                    <p class="muted">В ожидании / приняты / отклонены.</p>
+                </div>
+                <div id="status-chart" class="grid"></div>
+            </section>
+
+            <section class="card">
+                <div>
+                    <h2>Выгрузка в Excel</h2>
+                    <p class="muted">CSV-файл с участниками открывается в Excel, доступен только администратору.</p>
+                </div>
+                <button class="primary" id="export-users" type="button">Скачать участников (CSV)</button>
+            </section>
+
+            <section class="card" style="grid-column: 1 / -1;">
+                <div>
+                    <h2>Участники</h2>
+                    <p class="muted">Удаление доступно только администратору.</p>
+                </div>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>Имя</th>
+                                <th>Email</th>
+                                <th>Роль</th>
+                                <th></th>
+                            </tr>
+                        </thead>
+                        <tbody id="users-body"></tbody>
+                    </table>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <script src="/common.js"></script>
+    <script>
+        const navAdminLink = document.getElementById('nav-admin');
+        const mainEl = document.querySelector('main');
+        const state = { me: null, users: [], skills: [], exchanges: [] };
+        const statUsersVal = document.getElementById('stat-users-val');
+        const statSkillsVal = document.getElementById('stat-skills-val');
+        const statExchangesVal = document.getElementById('stat-exchanges-val');
+        const usersBody = document.getElementById('users-body');
+        const levelsChart = document.getElementById('levels-chart');
+        const statusChart = document.getElementById('status-chart');
+        const exportUsersBtn = document.getElementById('export-users');
+
+        function requireAdmin(user) {
+            if (!user || user.role !== 'admin') {
+                setStatus('Нужен вход как администратор (admin@gmail.com / 123456).', 'err');
+                usersBody.innerHTML = '';
+                if (mainEl) mainEl.style.display = 'none';
+                if (navAdminLink) navAdminLink.style.display = 'none';
+                if (exportUsersBtn) exportUsersBtn.disabled = true;
+                return false;
+            }
+            if (mainEl) mainEl.style.display = 'grid';
+            if (navAdminLink) navAdminLink.style.display = 'inline-block';
+            if (exportUsersBtn) exportUsersBtn.disabled = false;
+            return true;
+        }
+
+        function renderStats() {
+            statUsersVal.textContent = state.users.length;
+            statSkillsVal.textContent = state.skills.length;
+            statExchangesVal.textContent = state.exchanges.length;
+        }
+
+        function renderBars(container, data, total) {
+            container.innerHTML = '';
+            if (!data.length) {
+                const p = document.createElement('p');
+                p.className = 'muted';
+                p.textContent = 'Нет данных.';
+                container.appendChild(p);
+                return;
+            }
+            data.forEach(({ label, count, color }) => {
+                const row = document.createElement('div');
+                row.style.display = 'grid';
+                row.style.gridTemplateColumns = '120px 1fr 60px';
+                row.style.alignItems = 'center';
+                row.style.gap = '8px';
+                const title = document.createElement('span');
+                title.textContent = label;
+                const barWrap = document.createElement('div');
+                barWrap.style.height = '10px';
+                barWrap.style.background = '#e5e7eb';
+                barWrap.style.borderRadius = '10px';
+                const bar = document.createElement('div');
+                bar.style.height = '10px';
+                bar.style.borderRadius = '10px';
+                bar.style.background = color;
+                const pct = total ? Math.round((count / total) * 100) : 0;
+                bar.style.width = `${pct}%`;
+                barWrap.appendChild(bar);
+                const val = document.createElement('span');
+                val.className = 'muted';
+                val.textContent = `${count}`;
+                row.append(title, barWrap, val);
+                container.appendChild(row);
+            });
+        }
+
+        function renderCharts() {
+            const levelCounts = { beginner: 0, intermediate: 0, advanced: 0 };
+            state.skills.forEach((s) => { levelCounts[s.level] = (levelCounts[s.level] || 0) + 1; });
+            renderBars(levelsChart, [
+                { label: 'Начальный', count: levelCounts.beginner || 0, color: '#0ea5e9' },
+                { label: 'Средний', count: levelCounts.intermediate || 0, color: '#ea580c' },
+                { label: 'Продвинутый', count: levelCounts.advanced || 0, color: '#16a34a' },
+            ], state.skills.length);
+
+            const statusCounts = { pending: 0, accepted: 0, declined: 0 };
+            state.exchanges.forEach((e) => { statusCounts[e.status] = (statusCounts[e.status] || 0) + 1; });
+            renderBars(statusChart, [
+                { label: 'В ожидании', count: statusCounts.pending || 0, color: '#0ea5e9' },
+                { label: 'Принято', count: statusCounts.accepted || 0, color: '#16a34a' },
+                { label: 'Отклонено', count: statusCounts.declined || 0, color: '#ea580c' },
+            ], state.exchanges.length);
+        }
+
+        function renderUsers() {
+            usersBody.innerHTML = '';
+            state.users.forEach((u) => {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td>${u.id}</td>
+                    <td>${u.name}</td>
+                    <td>${u.email}</td>
+                    <td>${u.role}</td>
+                `;
+                const actionsTd = document.createElement('td');
+                actionsTd.className = 'row-actions';
+                const del = document.createElement('button');
+                del.className = 'ghost';
+                del.textContent = 'Удалить';
+                del.onclick = () => deleteUser(u.id);
+                actionsTd.appendChild(del);
+                tr.appendChild(actionsTd);
+                usersBody.appendChild(tr);
+            });
+        }
+
+        function downloadExport() {
+            if (!state.me || state.me.role !== 'admin') {
+                setStatus('Выгрузка доступна только администратору.', 'err');
+                return;
+            }
+            const link = document.createElement('a');
+            link.href = '/api/admin/export.php';
+            link.rel = 'noopener';
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+        }
+
+        async function deleteUser(id) {
+            if (!confirm('Удалить участника?')) return;
+            try {
+                await apiRequest(`${routes.users}?id=${id}`, { method: 'DELETE' });
+                await loadData();
+            } catch (err) {
+                setStatus(err.message, 'err');
+            }
+        }
+
+        async function loadData() {
+            try {
+                const meRes = await apiRequest(routes.me);
+                state.me = meRes.user;
+                if (!requireAdmin(state.me)) return;
+                const [users, skills, exchanges] = await Promise.all([
+                    apiRequest(routes.users),
+                    apiRequest(routes.skills),
+                    apiRequest(routes.exchanges),
+                ]);
+                state.users = Array.isArray(users) ? users : [];
+                state.skills = Array.isArray(skills) ? skills : [];
+                state.exchanges = Array.isArray(exchanges) ? exchanges : [];
+                renderStats();
+                renderCharts();
+                renderUsers();
+                setStatus('', 'info');
+            } catch (err) {
+                setStatus('Войдите как админ и попробуйте снова.', 'err');
+                if (mainEl) mainEl.style.display = 'none';
+                if (exportUsersBtn) exportUsersBtn.disabled = true;
+            }
+        }
+
+        refreshAdminNav();
+        if (exportUsersBtn) {
+            exportUsersBtn.onclick = () => downloadExport();
+        }
+        loadData();
+    </script>
+</body>
+</html>

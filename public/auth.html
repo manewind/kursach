@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Skillshare | Вход и регистрация</title>
+    <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+    <div class="page">
+        <div class="topbar">
+            <div class="brand">Skillshare</div>
+            <nav class="nav">
+                <a href="/index.html">Каталог</a>
+                <a href="/profile.html">Профиль</a>
+                <a href="/admin.html" data-admin-link style="display:none;">Админка</a>
+            </nav>
+        </div>
+
+        <header class="hero">
+            <span class="eyebrow">Авторизация</span>
+            <h1>Регистрация и вход</h1>
+            <p class="sub">После входа все запросы выполняются от вашего пользователя.</p>
+        </header>
+
+        <div id="status" class="status" style="display:none;"></div>
+
+        <main class="grid">
+            <section class="card">
+                <div>
+                    <h2>Регистрация</h2>
+                    <p>Создает пользователя, добавляет первый навык и сразу выполняет вход.</p>
+                </div>
+                <form id="register-form">
+                    <label>
+                        Имя
+                        <input id="reg-name" name="name" required placeholder="Имя Фамилия">
+                    </label>
+                    <label>
+                        Email
+                        <input id="reg-email" name="email" type="email" required placeholder="user@example.com">
+                    </label>
+                    <label>
+                        Пароль
+                        <input id="reg-password" name="password" type="password" required minlength="6" placeholder="Не короче 6 символов">
+                    </label>
+                    <label>
+                        О себе (опционально)
+                        <textarea id="reg-bio" name="bio" placeholder="Пара строк о себе"></textarea>
+                    </label>
+                    <div class="split">
+                        <label>
+                            Навык (название)
+                            <input id="skill-title" name="skill_title" required placeholder="Например, React для новичков">
+                        </label>
+                        <label>
+                            Уровень
+                            <select id="skill-level" name="skill_level">
+                                <option value="beginner">Начальный</option>
+                                <option value="intermediate">Средний</option>
+                                <option value="advanced">Продвинутый</option>
+                            </select>
+                        </label>
+                    </div>
+                    <div class="split">
+                        <label>
+                            Описание навыка
+                            <textarea id="skill-description" name="skill_description" placeholder="Что предлагаете"></textarea>
+                        </label>
+                        <label>
+                            Доступность
+                            <textarea id="skill-availability" name="skill_availability" placeholder="Когда удобно (вечера, выходные...)"></textarea>
+                        </label>
+                    </div>
+                    <div class="split">
+                        <button class="primary" type="submit">Зарегистрироваться</button>
+                        <button class="ghost" type="button" id="reg-reset">Очистить форму</button>
+                    </div>
+                </form>
+            </section>
+
+            <section class="card">
+                <div>
+                    <h2>Вход</h2>
+                    <p>Выполнить вход по email и паролю.</p>
+                </div>
+                <form id="login-form">
+                    <label>
+                        Email
+                        <input id="login-email" name="email" type="email" required placeholder="user@example.com">
+                    </label>
+                    <label>
+                        Пароль
+                        <input id="login-password" name="password" type="password" required>
+                    </label>
+                    <div class="split">
+                        <button class="primary" type="submit">Войти</button>
+                        <button class="ghost" type="button" id="logout-btn">Выйти</button>
+                    </div>
+                </form>
+            </section>
+
+        </main>
+    </div>
+
+    <script src="/common.js"></script>
+    <script>
+        refreshAdminNav();
+
+        const registerForm = document.getElementById('register-form');
+        const loginForm = document.getElementById('login-form');
+        const logoutBtn = document.getElementById('logout-btn');
+
+        registerForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            try {
+                const skillTitle = document.getElementById('skill-title').value.trim();
+                if (!skillTitle) {
+                    setStatus('Добавьте первый навык — без него регистрация не пройдет.', 'err');
+                    return;
+                }
+                const payload = {
+                    name: document.getElementById('reg-name').value.trim(),
+                    email: document.getElementById('reg-email').value.trim(),
+                    password: document.getElementById('reg-password').value,
+                    bio: document.getElementById('reg-bio').value.trim() || null,
+                    skill_title: skillTitle,
+                    skill_description: document.getElementById('skill-description').value.trim() || null,
+                    skill_level: document.getElementById('skill-level').value,
+                    skill_availability: document.getElementById('skill-availability').value.trim() || null,
+                };
+                const res = await apiRequest('/auth/register.php', {
+                    method: 'POST',
+                    body: JSON.stringify(payload),
+                });
+                setToken(res.token);
+                await refreshAdminNav();
+                setStatus('Регистрация успешна. Переходим в каталог...', 'ok');
+                setTimeout(() => { window.location.href = '/index.html'; }, 600);
+            } catch (err) {
+                setStatus(err.message, 'err');
+            }
+        });
+
+        document.getElementById('reg-reset').onclick = () => registerForm.reset();
+
+        loginForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            try {
+                const payload = {
+                    email: document.getElementById('login-email').value.trim(),
+                    password: document.getElementById('login-password').value,
+                };
+                const res = await apiRequest('/auth/login.php', {
+                    method: 'POST',
+                    body: JSON.stringify(payload),
+                });
+                setToken(res.token);
+                await refreshAdminNav();
+                const role = res?.user?.role || decodeTokenPayload()?.role;
+                const target = role === 'admin' ? '/admin.html' : '/index.html';
+                setStatus(role === 'admin' ? 'Вход выполнен. Переходим в админку...' : 'Вход выполнен. Переходим в каталог...', 'ok');
+                setTimeout(() => { window.location.href = target; }, 400);
+            } catch (err) {
+                setStatus(err.message, 'err');
+            }
+        });
+
+        logoutBtn.onclick = () => {
+            clearToken();
+            setStatus('Сессия сброшена', 'ok');
+        };
+    </script>
+</body>
+</html>

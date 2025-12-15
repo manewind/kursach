@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Skillshare | Каталог участников</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <div class="page">
+      <div class="topbar">
+        <div class="brand">Skillshare</div>
+        <nav class="nav">
+          <a class="active" href="/index.html">Каталог</a>
+          <a href="/profile.html">Профиль</a>
+          <a href="/admin.html" data-admin-link style="display: none"
+            >Админка</a
+          >
+          <a id="nav-auth" href="/auth.html">Вход</a>
+        </nav>
+      </div>
+
+      <header class="hero">
+        <span class="eyebrow">Участники и навыки</span>
+        <h1>Каталог людей и их компетенций</h1>
+      </header>
+
+      <div id="status" class="status" style="display: none"></div>
+
+      <main class="grid">
+        <section class="card" style="grid-column: 1 / -1">
+          <div>
+            <h2>Поиск</h2>
+            <p>Фильтр по имени, email, описанию или навыкам.</p>
+          </div>
+          <input id="search" placeholder="Например: react, гитара, python" />
+        </section>
+
+        <section class="card" style="grid-column: 1 / -1">
+          <div>
+            <h2>Участники</h2>
+            <p id="user-count" class="muted"></p>
+          </div>
+          <div id="users-list" class="grid"></div>
+          <div id="pagination" class="pagination"></div>
+        </section>
+
+        <section class="card" style="grid-column: 1 / -1">
+          <div>
+            <h2>Ваш профиль</h2>
+            <p class="muted">
+              Все ваши данные и навыки теперь на отдельной странице.
+            </p>
+          </div>
+          <button
+            class="primary"
+            type="button"
+            onclick="window.location.href='/profile.html'"
+          >
+            Открыть профиль
+          </button>
+        </section>
+      </main>
+    </div>
+
+    <script src="/common.js"></script>
+    <script>
+      const state = {
+        users: [],
+        skills: [],
+        me: null,
+        filter: "",
+        page: 1,
+      };
+      const PAGE_SIZE = 8;
+
+      const statusBox = document.getElementById("status");
+      const searchInput = document.getElementById("search");
+      const usersList = document.getElementById("users-list");
+      const userCount = document.getElementById("user-count");
+      const pagination = document.getElementById("pagination");
+      const navAuthLink = document.getElementById("nav-auth");
+      refreshAdminNav();
+
+      searchInput.addEventListener("input", () => {
+        state.filter = searchInput.value.toLowerCase();
+        state.page = 1;
+        renderUsers();
+      });
+
+      function safeUsers() {
+        return Array.isArray(state.users) ? state.users : [];
+      }
+
+      function safeSkills() {
+        return Array.isArray(state.skills) ? state.skills : [];
+      }
+
+      function updateNavAuth(isLoggedIn) {
+        if (!navAuthLink) return;
+        if (isLoggedIn) {
+          navAuthLink.textContent = "Выйти";
+          navAuthLink.href = "#";
+          navAuthLink.onclick = (e) => {
+            e.preventDefault();
+            clearToken();
+            window.location.href = "/auth.html";
+          };
+        } else {
+          navAuthLink.textContent = "Вход";
+          navAuthLink.href = "/auth.html";
+          navAuthLink.onclick = null;
+        }
+      }
+
+      function renderUsers() {
+        usersList.innerHTML = "";
+        const users = safeUsers();
+        const skills = safeSkills();
+        const filtered = users.filter((u) => {
+          const userSkills = skills.filter((s) => s.user_id === u.id);
+          const skillsText = userSkills
+            .map((s) => `${s.title} ${s.description || ""}`)
+            .join(" ")
+            .toLowerCase();
+          const haystack =
+            `${u.name} ${u.email} ${u.bio || ""} ${skillsText}`.toLowerCase();
+          return haystack.includes(state.filter);
+        });
+        const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+        if (state.page > totalPages) state.page = totalPages;
+        const pageUsers = filtered.slice(
+          (state.page - 1) * PAGE_SIZE,
+          state.page * PAGE_SIZE,
+        );
+        userCount.textContent = filtered.length
+          ? `Найдено ${filtered.length} участников — страница ${state.page}/${totalPages}`
+          : "Участников пока нет";
+        renderPagination(totalPages);
+
+        pageUsers.forEach((u) => {
+          const card = document.createElement("div");
+          card.className = "card";
+          card.style.gap = "6px";
+
+          const title = document.createElement("h3");
+          title.textContent = u.name;
+          title.style.margin = "0";
+
+          const email = document.createElement("p");
+          email.className = "muted";
+          email.textContent = u.email;
+
+          const bio = document.createElement("p");
+          bio.textContent = u.bio || "—";
+
+          const userSkills = skills.filter((s) => s.user_id === u.id);
+          const tags = document.createElement("div");
+          tags.style.display = "flex";
+          tags.style.flexWrap = "wrap";
+          tags.style.gap = "6px";
+          userSkills.slice(0, 5).forEach((s) => {
+            const tag = document.createElement("span");
+            tag.className = "tag";
+            tag.textContent = s.title;
+            tags.appendChild(tag);
+          });
+
+          const skillsBox = document.createElement("div");
+          skillsBox.className = "grid";
+          skillsBox.style.gap = "10px";
+          if (!userSkills.length) {
+            const empty = document.createElement("p");
+            empty.className = "muted";
+            empty.textContent = "У участника пока нет навыков.";
+            skillsBox.appendChild(empty);
+          } else {
+            userSkills.forEach((s) => {
+              const c = document.createElement("div");
+              c.className = "card";
+              c.style.padding = "12px";
+              c.style.gap = "6px";
+              const t = document.createElement("strong");
+              t.textContent = s.title;
+              const lvl = document.createElement("span");
+              lvl.className = `tag lvl-${s.level}`;
+              lvl.textContent = s.level;
+              const desc = document.createElement("p");
+              desc.textContent = s.description || "—";
+              const avail = document.createElement("p");
+              avail.className = "muted";
+              avail.textContent = s.availability
+                ? `Доступность: ${s.availability}`
+                : "Доступность не указана";
+              const btn = document.createElement("button");
+              btn.className = "primary";
+              const isOwnSkill = state.me && state.me.id === u.id;
+              btn.textContent = state.me
+                ? isOwnSkill
+                  ? "Ваш навык"
+                  : "Откликнуться"
+                : "Войти для отклика";
+              btn.disabled = !state.me || isOwnSkill;
+              btn.onclick = () => openReply(u, s);
+              c.append(t, lvl, desc, avail, btn);
+              skillsBox.appendChild(c);
+            });
+          }
+
+          card.append(title, email, bio, tags, skillsBox);
+          usersList.appendChild(card);
+        });
+      }
+
+      function renderPagination(totalPages) {
+        if (!pagination) return;
+        pagination.innerHTML = "";
+        if (totalPages <= 1) return;
+        const prev = document.createElement("button");
+        prev.className = "ghost";
+        prev.textContent = "Назад";
+        prev.disabled = state.page <= 1;
+        prev.onclick = () => {
+          if (state.page > 1) {
+            state.page -= 1;
+            renderUsers();
+            usersList.scrollIntoView({ behavior: "smooth", block: "start" });
+          }
+        };
+        const info = document.createElement("span");
+        info.className = "muted";
+        info.textContent = `Страница ${state.page} из ${totalPages}`;
+        const next = document.createElement("button");
+        next.className = "ghost";
+        next.textContent = "Далее";
+        next.disabled = state.page >= totalPages;
+        next.onclick = () => {
+          if (state.page < totalPages) {
+            state.page += 1;
+            renderUsers();
+            usersList.scrollIntoView({ behavior: "smooth", block: "start" });
+          }
+        };
+        pagination.append(prev, info, next);
+      }
+
+      function openReply(user, skill) {
+        if (!state.me) {
+          setStatus("Нужен вход, чтобы отправлять отклики.", "err");
+          window.location.href = "/auth.html";
+          return;
+        }
+        if (state.me && state.me.id === user.id) {
+          setStatus("Нельзя откликаться на собственные навыки.", "err");
+          return;
+        }
+        const message = prompt(
+          `Сообщение владельцу навыка "${skill.title}" (${user.name})`,
+        );
+        if (message === null) return;
+        sendExchange(skill.id, message.trim());
+      }
+
+      async function sendExchange(skillId, message) {
+        try {
+          await apiRequest(routes.exchanges, {
+            method: "POST",
+            body: JSON.stringify({
+              requester_id: state.me.id,
+              skill_id: skillId,
+              message: message || null,
+              status: "pending",
+            }),
+          });
+        } catch (err) {
+          setStatus(err.message, "err");
+        }
+      }
+
+      async function loadMe() {
+        try {
+          const res = await apiRequest(routes.me);
+          state.me = res.user;
+          updateNavAuth(true);
+          refreshAdminNav();
+        } catch (_) {
+          state.me = null;
+          updateNavAuth(false);
+          refreshAdminNav();
+        }
+      }
+
+      async function loadSkills() {
+        const skills = await apiRequest(routes.skills);
+        state.skills = Array.isArray(skills) ? skills : [];
+        renderUsers();
+      }
+
+      async function bootstrap() {
+        try {
+          await loadMe();
+          const users = await apiRequest(routes.users);
+          state.users = Array.isArray(users)
+            ? users.filter((u) => u.role !== "admin")
+            : [];
+          state.page = 1;
+          await loadSkills();
+          renderUsers();
+        } catch (err) {
+          setStatus(`Ошибка загрузки: ${err.message}`, "err");
+        }
+      }
+
+      bootstrap();
+    </script>
+  </body>
+</html>

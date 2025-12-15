@@ -1,0 +1,730 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Skillshare | Профиль</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <div class="page">
+      <div class="topbar">
+        <div class="brand">Skillshare</div>
+        <nav class="nav">
+          <a href="/index.html">Каталог</a>
+          <a class="active" href="/profile.html">Профиль</a>
+          <a href="/admin.html" data-admin-link style="display: none"
+            >Админка</a
+          >
+          <a id="nav-auth" href="/auth.html">Вход</a>
+        </nav>
+      </div>
+
+      <header class="hero">
+        <span class="eyebrow">Личный кабинет</span>
+        <h1>Профиль и навыки</h1>
+        <p class="sub">Обновляйте данные, навыки и смотрите отклики.</p>
+      </header>
+
+      <div id="status" class="status" style="display: none"></div>
+
+      <main class="grid">
+        <section class="card">
+          <div>
+            <h2>Мои данные</h2>
+            <p>Имя, контакт и описание. Пароль меняется по желанию.</p>
+          </div>
+          <form id="profile-form">
+            <label>
+              Имя
+              <input
+                id="profile-name"
+                name="name"
+                required
+                placeholder="Имя Фамилия"
+              />
+            </label>
+            <label>
+              Email
+              <input
+                id="profile-email"
+                name="email"
+                type="email"
+                required
+                placeholder="user@example.com"
+              />
+            </label>
+            <label>
+              О себе
+              <textarea
+                id="profile-bio"
+                name="bio"
+                placeholder="Пара строк о себе"
+              ></textarea>
+            </label>
+            <label>
+              Новый пароль (опционально)
+              <input
+                id="profile-password"
+                name="password"
+                type="password"
+                placeholder="Оставьте пустым, чтобы не менять"
+              />
+            </label>
+            <div class="split">
+              <button class="primary" type="submit">Сохранить профиль</button>
+              <button class="ghost" type="button" id="logout-btn">Выйти</button>
+            </div>
+          </form>
+        </section>
+
+        <section class="card">
+          <div>
+            <h2>Мои навыки</h2>
+            <p class="muted" id="skills-sub"></p>
+          </div>
+          <form id="skill-form" class="grid">
+            <label>
+              Название
+              <input
+                id="skill-title"
+                name="title"
+                required
+                placeholder="Например, Базовый React"
+              />
+            </label>
+            <div class="split">
+              <label>
+                Уровень
+                <select id="skill-level" name="level">
+                  <option value="beginner">Начальный</option>
+                  <option value="intermediate">Средний</option>
+                  <option value="advanced">Продвинутый</option>
+                </select>
+              </label>
+              <label>
+                Доступность
+                <input
+                  id="skill-availability"
+                  name="availability"
+                  placeholder="Когда удобно"
+                />
+              </label>
+            </div>
+            <label>
+              Описание
+              <textarea
+                id="skill-description"
+                name="description"
+                placeholder="Что предлагаете"
+              ></textarea>
+            </label>
+            <div class="split">
+              <button class="primary" id="skill-submit" type="submit">
+                Добавить навык
+              </button>
+              <button class="ghost" type="button" id="skill-reset">
+                Сбросить
+              </button>
+            </div>
+          </form>
+          <div id="skills-list" class="grid"></div>
+        </section>
+
+        <section class="card" style="grid-column: 1 / -1">
+          <div>
+            <h2>Отклики на мои навыки</h2>
+            <p class="muted" id="inbox-sub">Кто откликнулся и что ответили.</p>
+          </div>
+          <div id="inbox-list" class="grid"></div>
+        </section>
+
+        <section class="card" style="grid-column: 1 / -1">
+          <div>
+            <h2>Мои отклики</h2>
+            <p class="muted" id="sent-sub">Ваши запросы на чужие навыки.</p>
+          </div>
+          <div id="sent-list" class="grid"></div>
+        </section>
+      </main>
+    </div>
+
+    <script src="/common.js"></script>
+    <script>
+      const state = { me: null, skills: [], exchanges: [] };
+      let editingSkillId = null;
+
+      const profileForm = document.getElementById("profile-form");
+      const nameInput = document.getElementById("profile-name");
+      const emailInput = document.getElementById("profile-email");
+      const bioInput = document.getElementById("profile-bio");
+      const passwordInput = document.getElementById("profile-password");
+      const logoutBtn = document.getElementById("logout-btn");
+      const skillsList = document.getElementById("skills-list");
+      const skillsSub = document.getElementById("skills-sub");
+      const inboxList = document.getElementById("inbox-list");
+      const inboxSub = document.getElementById("inbox-sub");
+      const sentList = document.getElementById("sent-list");
+      const sentSub = document.getElementById("sent-sub");
+      const navAuthLink = document.getElementById("nav-auth");
+      refreshAdminNav();
+      const skillForm = document.getElementById("skill-form");
+      const skillTitle = document.getElementById("skill-title");
+      const skillLevel = document.getElementById("skill-level");
+      const skillDescription = document.getElementById("skill-description");
+      const skillAvailability = document.getElementById("skill-availability");
+      const skillSubmit = document.getElementById("skill-submit");
+      const statusLabels = {
+        pending: "В ожидании",
+        accepted: "Принято",
+        declined: "Отклонено",
+      };
+
+      function safeSkills() {
+        return Array.isArray(state.skills) ? state.skills : [];
+      }
+
+      function safeExchanges() {
+        return Array.isArray(state.exchanges) ? state.exchanges : [];
+      }
+
+      function getEvents(exchange) {
+        return exchange && Array.isArray(exchange.events)
+          ? exchange.events
+          : [];
+      }
+
+      function parseSkillsList(raw) {
+        if (!raw) return [];
+        return String(raw)
+          .split("||")
+          .map((s) => s.trim())
+          .filter(Boolean);
+      }
+
+      function buildHistory(events, exchangeFallback = null) {
+        const historyWrap = document.createElement("div");
+        historyWrap.className = "history";
+
+        const title = document.createElement("p");
+        title.className = "muted";
+        historyWrap.appendChild(title);
+
+        const items = Array.isArray(events) ? [...events] : [];
+        if (!items.length && exchangeFallback) {
+          const fallback = [];
+          if (exchangeFallback.message) {
+            fallback.push({
+              kind: "request",
+              body: exchangeFallback.message,
+              created_at: exchangeFallback.created_at,
+              actor_name: exchangeFallback.requester_name,
+              status: exchangeFallback.status,
+            });
+          }
+          if (exchangeFallback.owner_reply) {
+            fallback.push({
+              kind: "reply",
+              body: exchangeFallback.owner_reply,
+              created_at: exchangeFallback.created_at,
+              actor_name: exchangeFallback.owner_name,
+              status: exchangeFallback.status,
+            });
+          }
+          items.push(...fallback);
+        }
+
+        if (!items.length) {
+          const empty = document.createElement("p");
+          empty.className = "muted";
+          empty.textContent = "История пока пуста.";
+          historyWrap.appendChild(empty);
+          return historyWrap;
+        }
+
+        const labelMap = {
+          request: "Запрос",
+          reply: "Ответ владельца",
+          status: "Статус",
+          note: "Заметка",
+        };
+
+        const list = document.createElement("div");
+        list.className = "grid";
+        list.style.gap = "8px";
+
+        items.slice(0, 3).forEach((ev) => {
+          const row = document.createElement("div");
+          row.className = "history-row";
+
+          const badge = document.createElement("span");
+          badge.className = "tag";
+          badge.textContent = labelMap[ev.kind] || ev.kind;
+          if (ev.kind === "status" && ev.status) {
+            badge.classList.add(`lvl-${ev.status}`);
+          }
+
+          const body = document.createElement("p");
+          body.className = "history-body";
+          body.textContent =
+            ev.kind === "status" && ev.status
+              ? `Статус: ${statusLabels[ev.status] || ev.status}`
+              : ev.body || "Без текста";
+
+          const meta = document.createElement("span");
+          meta.className = "muted history-meta";
+          meta.textContent = `${ev.actor_name || "Участник"} • ${formatDate(ev.created_at)}`;
+
+          row.append(badge, body, meta);
+          list.appendChild(row);
+        });
+
+        historyWrap.appendChild(list);
+        if (items.length > 3) {
+          const more = document.createElement("span");
+          more.className = "muted";
+          historyWrap.appendChild(more);
+        }
+
+        return historyWrap;
+      }
+
+      function updateNavAuth(isLoggedIn) {
+        if (!navAuthLink) return;
+        if (isLoggedIn) {
+          navAuthLink.textContent = "Выйти";
+          navAuthLink.href = "#";
+          navAuthLink.onclick = (e) => {
+            e.preventDefault();
+            clearToken();
+            window.location.href = "/auth.html";
+          };
+        } else {
+          navAuthLink.textContent = "Вход";
+          navAuthLink.href = "/auth.html";
+          navAuthLink.onclick = null;
+        }
+      }
+
+      function fillProfileForm(user) {
+        const isGuest = !user;
+        nameInput.value = user?.name || "";
+        emailInput.value = user?.email || "";
+        bioInput.value = user?.bio || "";
+        passwordInput.value = "";
+        [
+          nameInput,
+          emailInput,
+          bioInput,
+          passwordInput,
+          profileForm.querySelector('button[type="submit"]'),
+        ].forEach((el) => {
+          el.disabled = isGuest;
+        });
+        logoutBtn.disabled = isGuest;
+      }
+
+      function renderSkills() {
+        skillsList.innerHTML = "";
+        const skills = safeSkills();
+        if (!state.me) {
+          skillsSub.textContent = "Войдите, чтобы увидеть и менять навыки.";
+          skillSubmit.disabled = true;
+          skillTitle.disabled = true;
+          skillLevel.disabled = true;
+          skillDescription.disabled = true;
+          skillAvailability.disabled = true;
+          return;
+        }
+        skillSubmit.disabled = false;
+        [skillTitle, skillLevel, skillDescription, skillAvailability].forEach(
+          (el) => {
+            el.disabled = false;
+          },
+        );
+        if (!skills.length) {
+          skillsSub.textContent = "Навыков пока нет — добавьте первый.";
+          return;
+        }
+        skillsSub.textContent = `У вас ${skills.length} навыков`;
+        skills.forEach((s) => {
+          const card = document.createElement("div");
+          card.className = "card";
+          card.style.padding = "12px";
+          card.style.gap = "6px";
+
+          const title = document.createElement("strong");
+          title.textContent = s.title;
+
+          const level = document.createElement("span");
+          level.className = `tag lvl-${s.level}`;
+          level.textContent = s.level;
+
+          const desc = document.createElement("p");
+          desc.textContent = s.description || "Описание не заполнено";
+
+          const availability = document.createElement("p");
+          availability.className = "muted";
+          availability.textContent = s.availability
+            ? `Доступность: ${s.availability}`
+            : "Доступность не указана";
+
+          const actions = document.createElement("div");
+          actions.className = "row-actions";
+          const editBtn = document.createElement("button");
+          editBtn.className = "ghost";
+          editBtn.textContent = "Изменить";
+          editBtn.onclick = () => startEditSkill(s);
+
+          const delBtn = document.createElement("button");
+          delBtn.className = "ghost";
+          delBtn.textContent = "Удалить";
+          delBtn.onclick = () => deleteSkill(s.id);
+
+          actions.append(editBtn, delBtn);
+          card.append(title, level, desc, availability, actions);
+          skillsList.appendChild(card);
+        });
+      }
+
+      function renderInbox() {
+        inboxList.innerHTML = "";
+        if (!state.me) {
+          inboxSub.textContent = "Войдите, чтобы увидеть отклики.";
+          const hint = document.createElement("p");
+          hint.className = "muted";
+          hint.textContent = "После входа входящие отклики появятся здесь.";
+          inboxList.appendChild(hint);
+          return;
+        }
+        const incoming = safeExchanges().filter(
+          (ex) => ex.owner_id === state.me.id,
+        );
+        if (!incoming.length) {
+          inboxSub.textContent = "Пока никто не откликнулся.";
+          const empty = document.createElement("p");
+          empty.className = "muted";
+          empty.textContent = "Новых уведомлений нет.";
+          inboxList.appendChild(empty);
+          return;
+        }
+        inboxSub.textContent = `Откликов: ${incoming.length}`;
+        incoming.forEach((ex) => {
+          const item = document.createElement("div");
+          item.className = "card";
+          item.style.padding = "12px";
+          item.style.gap = "6px";
+
+          const header = document.createElement("div");
+          header.style.display = "flex";
+          header.style.justifyContent = "space-between";
+          header.style.alignItems = "center";
+          header.style.gap = "8px";
+
+          const title = document.createElement("strong");
+          title.textContent = ex.skill_title;
+
+          const statusTag = document.createElement("span");
+          statusTag.className = "tag";
+          statusTag.textContent = statusLabels[ex.status] || ex.status;
+          if (ex.status === "pending") statusTag.classList.add("lvl-beginner");
+          if (ex.status === "accepted") statusTag.classList.add("lvl-advanced");
+          if (ex.status === "declined")
+            statusTag.classList.add("lvl-intermediate");
+
+          header.append(title, statusTag);
+
+          const from = document.createElement("p");
+          from.className = "muted";
+          from.textContent = `От ${ex.requester_name}`;
+
+          const requesterSkills = parseSkillsList(ex.requester_skills);
+          const skillsRow = document.createElement("div");
+          skillsRow.style.display = "flex";
+          skillsRow.style.flexWrap = "wrap";
+          skillsRow.style.gap = "6px";
+          if (requesterSkills.length) {
+            const label = document.createElement("span");
+            label.className = "muted";
+            label.textContent = "Навыки откликнувшегося:";
+            skillsRow.appendChild(label);
+            requesterSkills.forEach((skill) => {
+              const tag = document.createElement("span");
+              tag.className = "tag";
+              tag.textContent = skill;
+              skillsRow.appendChild(tag);
+            });
+          } else {
+            const noSkills = document.createElement("span");
+            noSkills.className = "muted";
+            noSkills.textContent = "У откликнувшегося навыки не указаны.";
+            skillsRow.appendChild(noSkills);
+          }
+
+          const history = buildHistory(getEvents(ex), ex);
+
+          const actions = document.createElement("div");
+          actions.className = "grid";
+          actions.style.gap = "6px";
+
+          const statusRow = document.createElement("div");
+          statusRow.className = "split";
+          const statusSelect = document.createElement("select");
+          ["pending", "accepted", "declined"].forEach((optVal) => {
+            const opt = document.createElement("option");
+            opt.value = optVal;
+            opt.textContent = statusLabels[optVal] || optVal;
+            if (optVal === ex.status) opt.selected = true;
+            statusSelect.appendChild(opt);
+          });
+          const replyInput = document.createElement("input");
+          replyInput.placeholder = "Сообщение в ответ (опционально)";
+          replyInput.value = "";
+          const saveBtn = document.createElement("button");
+          saveBtn.className = "primary";
+          saveBtn.type = "button";
+          saveBtn.textContent = "Ответить";
+          saveBtn.onclick = () => {
+            const payload = { status: statusSelect.value };
+            const reply = replyInput.value.trim();
+            if (reply) payload.owner_reply = reply;
+            updateExchange(ex.id, payload);
+          };
+
+          statusRow.append(statusSelect, saveBtn);
+          actions.append(statusRow, replyInput);
+
+          item.append(header, from, skillsRow, history, actions);
+          inboxList.appendChild(item);
+        });
+      }
+
+      function renderSent() {
+        sentList.innerHTML = "";
+        if (!state.me) {
+          sentSub.textContent = "Войдите, чтобы увидеть свои отклики.";
+          return;
+        }
+        const outgoing = safeExchanges().filter(
+          (ex) => ex.requester_id === state.me.id,
+        );
+        if (!outgoing.length) {
+          sentSub.textContent = "Вы еще не откликались.";
+          const empty = document.createElement("p");
+          empty.className = "muted";
+          empty.textContent = "Отправьте отклик из каталога навыков.";
+          sentList.appendChild(empty);
+          return;
+        }
+        sentSub.textContent = `Отправлено: ${outgoing.length}`;
+        outgoing.forEach((ex) => {
+          const item = document.createElement("div");
+          item.className = "card";
+          item.style.padding = "12px";
+          item.style.gap = "6px";
+
+          const header = document.createElement("div");
+          header.style.display = "flex";
+          header.style.justifyContent = "space-between";
+          header.style.alignItems = "center";
+          header.style.gap = "8px";
+
+          const title = document.createElement("strong");
+          title.textContent = ex.skill_title;
+
+          const statusTag = document.createElement("span");
+          statusTag.className = "tag";
+          statusTag.textContent = statusLabels[ex.status] || ex.status;
+          if (ex.status === "pending") statusTag.classList.add("lvl-beginner");
+          if (ex.status === "accepted") statusTag.classList.add("lvl-advanced");
+          if (ex.status === "declined")
+            statusTag.classList.add("lvl-intermediate");
+
+          header.append(title, statusTag);
+
+          const owner = document.createElement("p");
+          owner.className = "muted";
+          owner.textContent = `Владелец: ${ex.owner_name}`;
+
+          const history = buildHistory(getEvents(ex), ex);
+
+          item.append(header, owner, history);
+          sentList.appendChild(item);
+        });
+      }
+
+      function resetSkillForm() {
+        editingSkillId = null;
+        skillForm.reset();
+        skillSubmit.textContent = "Добавить навык";
+      }
+
+      function startEditSkill(skill) {
+        editingSkillId = skill.id;
+        skillTitle.value = skill.title;
+        skillLevel.value = skill.level;
+        skillDescription.value = skill.description || "";
+        skillAvailability.value = skill.availability || "";
+        skillSubmit.textContent = "Сохранить";
+      }
+
+      async function deleteSkill(id) {
+        if (!state.me) {
+          setStatus("Войдите, чтобы удалять навыки.", "err");
+          return;
+        }
+        if (!confirm("Удалить навык?")) return;
+        try {
+          await apiRequest(`${routes.skills}?id=${id}`, { method: "DELETE" });
+          await loadMe();
+        } catch (err) {
+          setStatus(err.message, "err");
+        }
+      }
+
+      profileForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        if (!state.me) {
+          setStatus("Войдите, чтобы редактировать профиль.", "err");
+          return;
+        }
+        try {
+          const payload = {
+            name: nameInput.value.trim(),
+            email: emailInput.value.trim(),
+            bio: bioInput.value.trim() || null,
+          };
+          const newPassword = passwordInput.value.trim();
+          if (newPassword) {
+            payload.password = newPassword;
+          }
+          await apiRequest(`${routes.users}?id=${state.me.id}`, {
+            method: "PUT",
+            body: JSON.stringify(payload),
+          });
+          await loadMe();
+        } catch (err) {
+          setStatus(err.message, "err");
+        }
+      });
+
+      skillForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        if (!state.me) {
+          setStatus("Войдите, чтобы управлять навыками.", "err");
+          return;
+        }
+        try {
+          const payload = {
+            title: skillTitle.value.trim(),
+            description: skillDescription.value.trim() || null,
+            availability: skillAvailability.value.trim() || null,
+            level: skillLevel.value,
+          };
+          if (editingSkillId) {
+            await apiRequest(`${routes.skills}?id=${editingSkillId}`, {
+              method: "PUT",
+              body: JSON.stringify(payload),
+            });
+          } else {
+            await apiRequest(routes.skills, {
+              method: "POST",
+              body: JSON.stringify(payload),
+            });
+          }
+          resetSkillForm();
+          await loadMe();
+        } catch (err) {
+          setStatus(err.message, "err");
+        }
+      });
+
+      document.getElementById("skill-reset").onclick = resetSkillForm;
+
+      logoutBtn.onclick = () => {
+        clearToken();
+        state.me = null;
+        state.skills = [];
+        state.exchanges = [];
+        fillProfileForm(null);
+        renderSkills();
+        renderInbox();
+        updateNavAuth(false);
+      };
+
+      async function loadMe() {
+        try {
+          const res = await apiRequest(routes.me);
+          state.me = res.user;
+          state.skills = Array.isArray(res.skills) ? res.skills : [];
+          fillProfileForm(state.me);
+          renderSkills();
+          await loadExchanges();
+          updateNavAuth(true);
+          refreshAdminNav();
+        } catch (err) {
+          state.me = null;
+          state.skills = [];
+          state.exchanges = [];
+          fillProfileForm(null);
+          renderSkills();
+          renderInbox();
+          updateNavAuth(false);
+          refreshAdminNav();
+          if ((err.message || "").toLowerCase().includes("unauthorized")) {
+            setStatus("", "info");
+          } else {
+            setStatus(err.message, "err");
+          }
+        }
+      }
+
+      async function loadExchanges() {
+        if (!state.me) {
+          renderInbox();
+          renderSent();
+          return;
+        }
+        try {
+          const exchanges = await apiRequest(routes.exchanges);
+          state.exchanges = Array.isArray(exchanges) ? exchanges : [];
+        } catch (err) {
+          state.exchanges = [];
+          setStatus(err.message, "err");
+        }
+        renderInbox();
+        renderSent();
+      }
+
+      async function updateExchange(id, payload) {
+        if (!state.me) {
+          setStatus("Войдите, чтобы отвечать на отклики.", "err");
+          return;
+        }
+        try {
+          const body = {};
+          if (payload && typeof payload === "object") {
+            if (payload.status) body.status = payload.status;
+            if (payload.message !== undefined)
+              body.message = payload.message || null;
+            if (payload.owner_reply !== undefined)
+              body.owner_reply = payload.owner_reply || null;
+          }
+          await apiRequest(`${routes.exchanges}?id=${id}`, {
+            method: "PUT",
+            body: JSON.stringify(body),
+          });
+          await loadExchanges();
+        } catch (err) {
+          setStatus(err.message, "err");
+        }
+      }
+
+      async function bootstrap() {
+        await loadMe();
+      }
+
+      bootstrap();
+    </script>
+  </body>
+</html>

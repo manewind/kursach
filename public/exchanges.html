@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Skillshare | Обмены</title>
+    <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+    <script>
+        window.location.replace('/index.html');
+    </script>
+    <div class="page">
+        <div class="topbar">
+            <div class="brand">Skillshare</div>
+            <nav class="nav">
+                <a href="/index.html">Участники</a>
+                <a href="/skills.html">Навыки</a>
+                <a class="active" href="/exchanges.html">Обмены</a>
+                <a href="/auth.html">Вход</a>
+                <a href="/admin.html" data-admin-link style="display:none;">Админка</a>
+            </nav>
+        </div>
+
+        <header class="hero">
+            <span class="eyebrow">Обмены</span>
+            <h1>Запросы на обмен навыками</h1>
+            <p class="sub">Кто к кому обращается, статус и сообщение.</p>
+        </header>
+
+        <div id="status" class="status" style="display:none;"></div>
+
+        <main class="grid">
+            <section class="card">
+                <div>
+                    <h2>Создать запрос</h2>
+                    <p>Запрашивающий, навык, статус и сообщение.</p>
+                </div>
+                <form id="exchange-form">
+                    <div class="split">
+                        <label>
+                            Запрашивающий
+                            <select id="exchange-requester" name="requester_id" required></select>
+                        </label>
+                        <label>
+                            Навык
+                            <select id="exchange-skill" name="skill_id" required></select>
+                        </label>
+                    </div>
+                    <label>
+                        Статус
+                        <select id="exchange-status" name="status">
+                            <option value="pending">В ожидании</option>
+                            <option value="accepted">Принято</option>
+                            <option value="declined">Отклонено</option>
+                        </select>
+                    </label>
+                    <label>
+                        Сообщение
+                        <textarea id="exchange-message" name="message" placeholder="Короткий контекст запроса"></textarea>
+                    </label>
+                    <div class="split">
+                        <button class="primary" id="exchange-submit" type="submit">Создать запрос</button>
+                        <button class="ghost" type="button" id="exchange-reset">Очистить форму</button>
+                    </div>
+                </form>
+            </section>
+
+            <section class="card">
+                <div>
+                    <h2>Список запросов</h2>
+                    <p>Проверка статуса и управление.</p>
+                </div>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>От</th>
+                                <th>Навык</th>
+                                <th>Статус</th>
+                                <th>Действия</th>
+                            </tr>
+                        </thead>
+                        <tbody id="exchanges-body"></tbody>
+                    </table>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <script src="/common.js"></script>
+    <script>
+        refreshAdminNav();
+
+        const state = { users: [], skills: [], exchanges: [], editing: null };
+        const exchangeForm = document.getElementById('exchange-form');
+        const exchangeRequester = document.getElementById('exchange-requester');
+        const exchangeSkill = document.getElementById('exchange-skill');
+        const exchangeStatus = document.getElementById('exchange-status');
+        const exchangeMessage = document.getElementById('exchange-message');
+        const exchangeSubmit = document.getElementById('exchange-submit');
+        const exchangesBody = document.getElementById('exchanges-body');
+
+        async function loadUsers() {
+            state.users = await apiRequest(routes.users);
+            populateSelect(exchangeRequester, state.users);
+        }
+
+        async function loadSkills() {
+            state.skills = await apiRequest(routes.skills);
+            populateSelect(exchangeSkill, state.skills, 'title');
+        }
+
+        async function loadExchanges() {
+            state.exchanges = await apiRequest(routes.exchanges);
+            renderExchanges();
+        }
+
+        function renderExchanges() {
+            exchangesBody.innerHTML = '';
+            state.exchanges.forEach((ex) => {
+                const tr = document.createElement('tr');
+                const requesterTd = document.createElement('td');
+                requesterTd.textContent = ex.requester_name;
+
+                const skillTd = document.createElement('td');
+                skillTd.textContent = ex.skill_title;
+
+                const statusTd = document.createElement('td');
+                const tag = document.createElement('span');
+                tag.className = 'tag';
+                tag.textContent = ex.status;
+                if (ex.status === 'pending') tag.classList.add('lvl-beginner');
+                if (ex.status === 'accepted') tag.classList.add('lvl-advanced');
+                if (ex.status === 'declined') tag.classList.add('lvl-intermediate');
+                statusTd.appendChild(tag);
+                if (ex.message) {
+                    const msg = document.createElement('div');
+                    msg.className = 'muted';
+                    msg.textContent = ex.message;
+                    statusTd.appendChild(msg);
+                }
+
+                const actionsTd = document.createElement('td');
+                actionsTd.className = 'row-actions';
+                const editBtn = document.createElement('button');
+                editBtn.textContent = 'Изменить';
+                editBtn.className = 'ghost';
+                editBtn.onclick = () => startEditExchange(ex);
+
+                const delBtn = document.createElement('button');
+                delBtn.textContent = 'Удалить';
+                delBtn.className = 'ghost';
+                delBtn.onclick = () => deleteExchange(ex.id);
+
+                actionsTd.append(editBtn, delBtn);
+                tr.append(requesterTd, skillTd, statusTd, actionsTd);
+                exchangesBody.appendChild(tr);
+            });
+        }
+
+        async function deleteExchange(id) {
+            if (!confirm('Удалить запрос?')) return;
+            await apiRequest(\`\${routes.exchanges}?id=\${id}\`, { method: 'DELETE' });
+            setStatus('Запрос удален', 'ok');
+            await loadExchanges();
+        }
+
+        function startEditExchange(ex) {
+            state.editing = ex.id;
+            exchangeRequester.value = ex.requester_id;
+            exchangeSkill.value = ex.skill_id;
+            exchangeStatus.value = ex.status;
+            exchangeMessage.value = ex.message || '';
+            exchangeSubmit.textContent = 'Сохранить запрос';
+            setStatus(\`Редактирование запроса #\${ex.id}\`);
+        }
+
+        function resetExchangeForm() {
+            state.editing = null;
+            exchangeForm.reset();
+            exchangeSubmit.textContent = 'Создать запрос';
+            setStatus('Форма запроса очищена');
+        }
+
+        exchangeForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            if (!state.users.length || !state.skills.length) {
+                setStatus('Нужны участники и навыки, чтобы создавать запросы', 'err');
+                return;
+            }
+            try {
+                const payload = {
+                    requester_id: Number(exchangeRequester.value),
+                    skill_id: Number(exchangeSkill.value),
+                    status: exchangeStatus.value,
+                    message: exchangeMessage.value.trim() || null,
+                };
+                if (state.editing) {
+                    await apiRequest(\`\${routes.exchanges}?id=\${state.editing}\`, {
+                        method: 'PUT',
+                        body: JSON.stringify(payload),
+                    });
+                    setStatus('Запрос обновлен', 'ok');
+                } else {
+                    await apiRequest(routes.exchanges, { method: 'POST', body: JSON.stringify(payload) });
+                    setStatus('Запрос создан', 'ok');
+                }
+                resetExchangeForm();
+                await loadExchanges();
+            } catch (err) {
+                setStatus(err.message, 'err');
+            }
+        });
+
+        document.getElementById('exchange-reset').onclick = resetExchangeForm;
+
+        async function bootstrap() {
+            try {
+                await loadUsers();
+                await loadSkills();
+                await loadExchanges();
+            } catch (err) {
+                const msg = (err.message || '').toLowerCase().includes('unauthorized')
+                    ? 'Нужен вход. Перейдите на страницу "Вход".'
+                    : `Не удалось получить данные: ${err.message}`;
+                setStatus(msg, 'err');
+            }
+        }
+
+        bootstrap();
+    </script>
+</body>
+</html>
